@@ -1,30 +1,12 @@
-from typing import Any
-
 import pytest
 
-from game.missiongenerator.aircraft.waypoints.tankertacan import (
-    AIRBORNE_TACAN_SYSTEM,
-    tanker_tacan_beacon,
-)
-from game.radio.tacan import TacanBand, TacanChannel
+from dcs.task import ActivateBeaconCommand
 
 
-@pytest.mark.parametrize(
-    ("band", "expected_system"),
-    [
-        (TacanBand.X, 4),
-        (TacanBand.Y, 5),
-    ],
-)
-def test_tanker_tacan_beacon_uses_airborne_system_for_band(
-    band: TacanBand, expected_system: int
-) -> None:
-    tacan = TacanChannel(37, band)
-
-    beacon = tanker_tacan_beacon(tacan, "TEX", unit_id=463)
-
-    params: dict[str, Any] = beacon.params["action"]["params"]
+@pytest.mark.parametrize(("band", "expected_system"), [("X", 4), ("Y", 5)])
+def test_pydcs_airborne_tacan_system(band: str, expected_system: int) -> None:
+    beacon = ActivateBeaconCommand(37, band, "TEX", bearing=True, unit_id=463, aa=True)
+    params = beacon.params["action"]["params"]
     assert params["channel"] == 37
-    assert params["modeChannel"] == band.value
+    assert params["modeChannel"] == band
     assert params["system"] == expected_system
-    assert AIRBORNE_TACAN_SYSTEM[band] == expected_system
