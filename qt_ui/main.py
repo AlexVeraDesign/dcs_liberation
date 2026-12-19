@@ -8,6 +8,7 @@ import sys
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from zipfile import ZipFile
 
 import yaml
 from PySide6 import QtWidgets
@@ -23,9 +24,11 @@ from game.data.weapons import Pylon, Weapon, WeaponGroup
 from game.dcs.aircrafttype import AircraftType
 from game.factions.factions import Factions
 from game.persistence.paths import liberation_user_dir
+from game.persistence.savegamebundle import SaveGameBundle
 from game.plugins import LuaPluginManager
 from game.profiling import logged_duration
 from game.server import EventStream, Server
+from game.server.game.models import GameJs
 from game.settings import Settings
 from game.sim import GameUpdateEvents
 from game.theater.start_generator import GameGenerator, GeneratorSettings, ModSettings
@@ -267,6 +270,14 @@ def parse_args() -> argparse.Namespace:
 
     subparsers.add_parser("dump-task-priorities")
 
+    check_save = subparsers.add_parser(
+        "check-save",
+        help="Validate a trusted save and its checkpoints without starting the UI.",
+    )
+    check_save.add_argument(
+        "save", type=path_arg, help="Save bundle to check (read-only)."
+    )
+
     return parser.parse_args()
 
 
@@ -410,6 +421,32 @@ def dump_task_priorities() -> None:
         yaml.dump(data, output, sort_keys=False, allow_unicode=True)
 
 
+def check_save_bundle(path: Path) -> None:
+    """Check every persisted campaign state using the same loader as the UI."""
+    bundle = SaveGameBundle(path)
+    with ZipFile(path) as archive:
+        names = set(archive.namelist())
+        damaged = archive.testzip()
+        if damaged is not None:
+            raise ValueError(f"Damaged save member: {damaged}")
+    if SaveGameBundle.MANUAL_SAVE_NAME not in names:
+        raise ValueError("Save bundle does not contain a player save")
+    loaders = {
+        SaveGameBundle.MANUAL_SAVE_NAME: bundle.load_player,
+        SaveGameBundle.LAST_TURN_SAVE_NAME: bundle.load_last_turn,
+        SaveGameBundle.START_OF_TURN_SAVE_NAME: bundle.load_start_of_turn,
+        SaveGameBundle.PRE_SIM_CHECKPOINT_SAVE_NAME: bundle.load_pre_sim_checkpoint,
+    }
+    for name, load in loaders.items():
+        if name in names:
+            game = load()
+            model = GameJs.from_game(game)
+            model.model_dump_json()
+            logging.info(
+                "Validated %s: turn %s, %s flights", name, game.turn, len(model.flights)
+            )
+
+
 def main():
     logging_config.init_logging(VERSION)
 
@@ -435,6 +472,13 @@ def main():
         return
     if args.subcommand == "dump-task-priorities":
         dump_task_priorities()
+        return
+    if args.subcommand == "check-save":
+        try:
+            check_save_bundle(args.save)
+        except Exception:
+            logging.exception("Save validation failed")
+            sys.exit(1)
         return
 
     with Server().run_in_thread():

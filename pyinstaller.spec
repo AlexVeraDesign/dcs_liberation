@@ -13,6 +13,9 @@ analysis = Analysis(
         ('resources/nevada.p', 'dcs/terrain/'),
         ('client/build', 'client/build'),
     ],
+    # NumPy 1.x pickles reference this compatibility module by name. PyInstaller
+    # cannot discover imports performed dynamically by pickle.load().
+    hiddenimports=['numpy.core.multiarray', 'numpy.core.numeric'],
     hookspath=[],
     runtime_hooks=[],
     excludes=[],
