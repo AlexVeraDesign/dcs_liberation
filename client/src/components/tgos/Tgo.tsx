@@ -234,9 +234,11 @@ function MobileTgo(props: TgoProps) {
     props.tgo.destination != null
   );
 
-  useEffect(() => {
+  const [previousDestination, setPreviousDestination] = useState(props.tgo.destination);
+  if (previousDestination !== props.tgo.destination) {
+    setPreviousDestination(props.tgo.destination);
     setHasDestination(props.tgo.destination != null);
-  }, [props.tgo.destination]);
+  }
 
   return (
     <>
