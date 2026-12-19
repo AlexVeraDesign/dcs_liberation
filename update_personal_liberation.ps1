@@ -48,6 +48,13 @@ try {
     }
     # Never remove an existing staging folder automatically; it may contain a failed deployment to inspect.
     if (Test-Path -LiteralPath $staging) { throw "Remove or inspect existing staging directory: $staging" }
+    foreach ($path in @($personal, $staging, $backup)) {
+        if ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($path)) -ne $root) { throw "Unexpected deployment path: $path" }
+        if ((Test-Path -LiteralPath $path) -and ((Get-Item -LiteralPath $path).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw "Refusing to deploy through a reparse point: $path"
+        }
+    }
+    if (Test-Path -LiteralPath $backup) { throw "Backup already exists: $backup" }
     Copy-Item -LiteralPath $source -Destination $staging -Recurse
     if (Test-Path -LiteralPath $personal) {
         foreach ($name in @('state.json', 'liberation_preferences.json', 'serverconfig.env', 'logs', 'kneeboards')) {
