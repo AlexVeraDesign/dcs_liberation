@@ -237,6 +237,10 @@ class StateData:
     #: Successful CSAR pickups. Format: {"target_id": UUID, "unit": unit name}
     csar_pickups: List[dict[str, Any]]
 
+    # None indicates results from a mission generated before carrier tracking existed.
+    aircraft_base_events: List[dict[str, Any]] | None = None
+    unit_loss_times: dict[str, float] | None = None
+
     @classmethod
     def from_json(cls, data: Dict[str, Any], unit_map: UnitMap) -> StateData:
         def clean_unit_list(unit_list: List[Any]) -> List[str]:
@@ -281,6 +285,12 @@ class StateData:
             ejection_events=data.get("ejection_events", []),
             aircraft_loss_positions=data.get("aircraft_loss_positions", []),
             csar_pickups=data.get("csar_pickups", []),
+            aircraft_base_events=data.get("aircraft_base_events"),
+            unit_loss_times=(
+                (data.get("unit_loss_times") or {})
+                if "unit_loss_times" in data
+                else None
+            ),
         )
 
 

@@ -649,10 +649,15 @@ class ControlPoint(MissionTarget, SidcDescribable, ABC):
             for g in self.ground_objects:
                 for group in g.groups:
                     for u in group.units:
-                        if u.unit_type and u.unit_type.unit_class in [
-                            UnitClass.AIRCRAFT_CARRIER,
-                            UnitClass.HELICOPTER_CARRIER,
-                        ]:
+                        if (
+                            u.alive
+                            and u.unit_type
+                            and u.unit_type.unit_class
+                            in [
+                                UnitClass.AIRCRAFT_CARRIER,
+                                UnitClass.HELICOPTER_CARRIER,
+                            ]
+                        ):
                             return group.group_name
         return None
 
@@ -1256,19 +1261,34 @@ class NavalControlPoint(ControlPoint, ABC):
     def runway_is_operational(self) -> bool:
         # Necessary because it's possible for the carrier itself to have sunk
         # while its escorts are still alive.
-        for group in self.find_main_tgo().groups:
-            for u in group.units:
-                if u.alive and u.type in [
-                    Ara_vdm,
-                    Forrestal,
-                    Hms_invincible,
-                    KUZNECOW,
-                    LHA_Tarawa,
-                    Stennis,
-                    Type_071,
-                ]:
-                    return True
-        return False
+        for tgo in self.ground_objects:
+            if not isinstance(tgo, GenericCarrierGroundObject):
+                continue
+            return any(
+                u.alive
+                and (
+                    u.type
+                    in [
+                        Ara_vdm,
+                        Forrestal,
+                        Hms_invincible,
+                        KUZNECOW,
+                        LHA_Tarawa,
+                        Stennis,
+                        Type_071,
+                    ]
+                    or (
+                        u.unit_type is not None
+                        and u.unit_type.unit_class
+                        in [UnitClass.AIRCRAFT_CARRIER, UnitClass.HELICOPTER_CARRIER]
+                    )
+                )
+                for group in tgo.groups
+                for u in group.units
+            )
+        # Default squadrons are assigned before the theater's naval TGOs are
+        # populated for a new campaign. An absent TGO later is not a flight deck.
+        return self._coalition is None or self.coalition.game.turn == 0
 
     def active_runway(
         self,
@@ -1298,7 +1318,14 @@ class NavalControlPoint(ControlPoint, ABC):
 
     @property
     def max_move_distance(self) -> Distance:
-        return nautical_miles(80)
+        if any(
+            u.alive
+            for tgo in self.ground_objects
+            for group in tgo.groups
+            for u in group.units
+        ):
+            return nautical_miles(80)
+        return meters(0)
 
     @property
     def can_deploy_ground_units(self) -> bool:
@@ -1308,7 +1335,11 @@ class NavalControlPoint(ControlPoint, ABC):
     def status(self) -> ControlPointStatus:
         if not self.runway_is_operational():
             return ControlPointStatus.Destroyed
-        if self.find_main_tgo().dead_units:
+        if any(
+            tgo.dead_units
+            for tgo in self.ground_objects
+            if isinstance(tgo, GenericCarrierGroundObject)
+        ):
             return ControlPointStatus.Damaged
         return ControlPointStatus.Functional
 
@@ -1345,11 +1376,11 @@ class Carrier(NavalControlPoint):
         return True
 
     def can_operate(self, aircraft: AircraftType) -> bool:
-        return aircraft.carrier_capable
+        return self.runway_is_operational() and aircraft.carrier_capable
 
     @property
     def total_aircraft_parking(self) -> int:
-        return 90
+        return 90 if self.runway_is_operational() else 0
 
     @property
     def category(self) -> str:
@@ -1376,11 +1407,11 @@ class Lha(NavalControlPoint):
         return True
 
     def can_operate(self, aircraft: AircraftType) -> bool:
-        return aircraft.lha_capable
+        return self.runway_is_operational() and aircraft.lha_capable
 
     @property
     def total_aircraft_parking(self) -> int:
-        return 20
+        return 20 if self.runway_is_operational() else 0
 
     @property
     def category(self) -> str:

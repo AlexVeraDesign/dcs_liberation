@@ -294,6 +294,12 @@ class Squadron:
         return self.current_roster[index]
 
     def claim_inventory(self, count: int) -> None:
+        if (
+            count > 0
+            and self.location.is_fleet
+            and not self.location.runway_is_operational()
+        ):
+            raise ValueError(f"Cannot launch aircraft from sunk {self.location}.")
         if self.untasked_aircraft < count:
             raise ValueError(
                 f"Cannot remove {count} from {self.name}. Only have "
@@ -302,7 +308,11 @@ class Squadron:
         self.untasked_aircraft -= count
 
     def can_fulfill_flight(self, count: int) -> bool:
-        return self.can_provide_pilots(count) and self.untasked_aircraft >= count
+        return (
+            (not self.location.is_fleet or self.location.runway_is_operational())
+            and self.can_provide_pilots(count)
+            and self.untasked_aircraft >= count
+        )
 
     def refund_orders(self, count: Optional[int] = None) -> None:
         if count is None:
@@ -341,6 +351,8 @@ class Squadron:
         return self.owned_aircraft + self.pending_deliveries
 
     def has_aircraft_capacity_for(self, n: int) -> bool:
+        if self.location.is_fleet and not self.location.runway_is_operational():
+            return False
         remaining = self.max_size - self.owned_aircraft - self.pending_deliveries
         return remaining >= n
 
@@ -349,6 +361,8 @@ class Squadron:
         return self.location if self.destination is None else self.destination
 
     def plan_relocation(self, destination: ControlPoint, now: datetime) -> None:
+        if not self.location.runway_is_operational() and self.location.is_fleet:
+            raise RuntimeError(f"Cannot launch a relocation from sunk {self.location}.")
         if destination == self.location:
             logging.warning(
                 f"Attempted to plan relocation of {self} to current location "

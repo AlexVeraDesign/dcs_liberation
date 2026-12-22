@@ -7,9 +7,10 @@ from dcs.mapping import Point
 
 from game.debriefing import Debriefing
 from game.ground_forces.combat_stance import CombatStance
-from game.theater import ControlPoint
+from game.theater import ControlPoint, NavalControlPoint
 from game.unitmap import FlyingUnit
 from .gameupdateevents import GameUpdateEvents
+from .carrierloss import evacuate_sunken_carrier, surviving_aircraft
 from ..ato.airtaaskingorder import AirTaskingOrder
 from ..ato.flightstate.atdeparture import AtDeparture
 
@@ -28,6 +29,11 @@ class MissionResultsProcessor:
 
     def commit(self, debriefing: Debriefing, events: GameUpdateEvents) -> None:
         logging.info("Committing mission results")
+        operational_carriers = [
+            cp
+            for cp in self.game.theater.controlpoints
+            if isinstance(cp, NavalControlPoint) and cp.runway_is_operational()
+        ]
         self.commit_air_losses(debriefing)
         self.commit_csar_pickups(debriefing)
         self.commit_pilot_experience()
@@ -40,6 +46,11 @@ class MissionResultsProcessor:
         self.commit_captures(debriefing, events)
         self.commit_front_line_battle_impact(debriefing, events)
         self.commit_unit_damage(debriefing)
+        for carrier in operational_carriers:
+            if not carrier.runway_is_operational():
+                evacuate_sunken_carrier(
+                    self.game, carrier, surviving_aircraft(carrier, debriefing), events
+                )
         self.record_carcasses(debriefing)
 
     def commit_air_losses(self, debriefing: Debriefing) -> None:

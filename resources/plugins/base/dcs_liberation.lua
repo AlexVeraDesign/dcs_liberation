@@ -17,6 +17,8 @@ unit_hit_point_updates = {} -- stores updates to unit hit points, triggered by S
 ejection_events = {} -- stores aircraft ejection positions from S_EVENT_EJECTION
 aircraft_loss_positions = {} -- stores aircraft loss positions from loss/death events
 csar_pickups = {} -- stores successful CSAR pickup events
+aircraft_base_events = {} -- aircraft departures and landings for carrier losses
+unit_loss_times = {} -- first destruction time for each unit
 mission_ended = false
 
 local function ends_with(str, ending)
@@ -55,6 +57,8 @@ function write_state()
         ["ejection_events"] = ejection_events,
         ["aircraft_loss_positions"] = aircraft_loss_positions,
         ["csar_pickups"] = csar_pickups,
+        ["aircraft_base_events"] = aircraft_base_events,
+        ["unit_loss_times"] = unit_loss_times,
 		["simulation_time_seconds"] = simulation_time_seconds
     }
     if not json then
@@ -192,9 +196,54 @@ local function recordAircraftPosition(event, target_table)
     target_table[#target_table + 1] = aircraft_position
 end
 
+local function recordLossTime(unit, time)
+    local ok, name = pcall(unit.getName, unit)
+    if ok and name and (not unit_loss_times[name] or time < unit_loss_times[name]) then
+        unit_loss_times[name] = time
+    end
+end
+
+local function recordAircraftBaseEvent(unit, kind, place, time)
+    if not unit then return end
+    local ok, desc = pcall(unit.getDesc, unit)
+    if not ok or not desc or (desc.category ~= Unit.Category.AIRPLANE and
+        desc.category ~= Unit.Category.HELICOPTER) then return end
+    local name_ok, name = pcall(unit.getName, unit)
+    if not name_ok or not name then return end
+    local place_name = nil
+    if place then
+        local place_ok, result = pcall(place.getName, place)
+        if place_ok then place_name = result end
+    end
+    aircraft_base_events[#aircraft_base_events + 1] = {
+        name = name, kind = kind, place = place_name, time = time
+    }
+end
+
+local function recordAirborne(unit, time)
+    local ok, airborne = pcall(unit.inAir, unit)
+    if ok and airborne then recordAircraftBaseEvent(unit, "airborne", nil, time) end
+end
+
 local function onEvent(event)
 
 	simulation_time_seconds = event.time
+
+    if event.id == world.event.S_EVENT_TAKEOFF then
+        recordAircraftBaseEvent(event.initiator, "airborne", event.place, event.time)
+    elseif event.id == world.event.S_EVENT_LAND then
+        recordAircraftBaseEvent(event.initiator, "landed", event.place, event.time)
+    elseif event.id == world.event.S_EVENT_BIRTH and event.initiator then
+        -- Includes air-start flights that never emit a takeoff event.
+        recordAirborne(event.initiator, event.time)
+    end
+
+    if (event.id == world.event.S_EVENT_CRASH or event.id == world.event.S_EVENT_UNIT_LOST or
+        event.id == world.event.S_EVENT_DEAD) and event.initiator then
+        recordLossTime(event.initiator, event.time)
+    elseif event.id == world.event.S_EVENT_KILL and event.target then
+        recordLossTime(event.target, event.time)
+    end
 
     if event.id == world.event.S_EVENT_CRASH and event.initiator then
         crash_events[#crash_events + 1] = event.initiator.getName(event.initiator)
@@ -252,6 +301,17 @@ local function onEvent(event)
 end
 
 mist.addEventHandler(onEvent)
+
+-- Air-start groups may already exist when the handler is installed.
+for _, side in ipairs({coalition.side.BLUE, coalition.side.RED}) do
+    for _, category in ipairs({Group.Category.AIRPLANE, Group.Category.HELICOPTER}) do
+        for _, group in ipairs(coalition.getGroups(side, category) or {}) do
+            for _, unit in ipairs(group:getUnits() or {}) do
+                recordAirborne(unit, timer.getTime())
+            end
+        end
+    end
+end
 
 -- create the state.json file and start the scheduling
 write_state_error_handling()
