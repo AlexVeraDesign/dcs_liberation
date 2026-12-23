@@ -321,6 +321,10 @@ class Squadron:
         self.pending_deliveries -= count
 
     def deliver_orders(self) -> None:
+        if self.location.is_fleet and not self.location.runway_is_operational():
+            if self.pending_deliveries:
+                self.refund_orders()
+            return
         self.cancel_overflow_orders()
         self.owned_aircraft += self.pending_deliveries
         self.pending_deliveries = 0
@@ -361,8 +365,6 @@ class Squadron:
         return self.location if self.destination is None else self.destination
 
     def plan_relocation(self, destination: ControlPoint, now: datetime) -> None:
-        if not self.location.runway_is_operational() and self.location.is_fleet:
-            raise RuntimeError(f"Cannot launch a relocation from sunk {self.location}.")
         if destination == self.location:
             logging.warning(
                 f"Attempted to plan relocation of {self} to current location "
@@ -380,6 +382,16 @@ class Squadron:
             raise RuntimeError(f"Not enough parking for {self} at {destination}.")
         if not destination.can_operate(self.aircraft):
             raise RuntimeError(f"{self} cannot operate at {destination}.")
+        if self.location.is_fleet and not self.location.runway_is_operational():
+            # An empty squadron can be reassigned to a new base without a ferry
+            # flight (e.g. if no alternative existed at the time its ship sank).
+            if self.owned_aircraft:
+                raise RuntimeError(
+                    f"Cannot launch a relocation from sunk {self.location}."
+                )
+            self.relocate_to(destination)
+            self.destination = None
+            return
         self.destination = destination
         self.replan_ferry_flights(now)
 

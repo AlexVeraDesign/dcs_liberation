@@ -10,7 +10,12 @@ from game.ground_forces.combat_stance import CombatStance
 from game.theater import ControlPoint, NavalControlPoint
 from game.unitmap import FlyingUnit
 from .gameupdateevents import GameUpdateEvents
-from .carrierloss import evacuate_sunken_carrier, surviving_aircraft
+from .carrierloss import (
+    account_for_deck_losses,
+    aircraft_lost_on_decks,
+    evacuate_sunken_carrier,
+    surviving_aircraft,
+)
 from ..ato.airtaaskingorder import AirTaskingOrder
 from ..ato.flightstate.atdeparture import AtDeparture
 
@@ -46,11 +51,16 @@ class MissionResultsProcessor:
         self.commit_captures(debriefing, events)
         self.commit_front_line_battle_impact(debriefing, events)
         self.commit_unit_damage(debriefing)
-        for carrier in operational_carriers:
-            if not carrier.runway_is_operational():
-                evacuate_sunken_carrier(
-                    self.game, carrier, surviving_aircraft(carrier, debriefing), events
-                )
+        deck_losses = aircraft_lost_on_decks(debriefing)
+        # Snapshot survival counts before any squadron is relocated.
+        evacuations = [
+            (carrier, surviving_aircraft(carrier, debriefing, set(deck_losses)))
+            for carrier in operational_carriers
+            if not carrier.runway_is_operational()
+        ]
+        account_for_deck_losses(deck_losses, events)
+        for carrier, survivors in evacuations:
+            evacuate_sunken_carrier(self.game, carrier, survivors, events)
         self.record_carcasses(debriefing)
 
     def commit_air_losses(self, debriefing: Debriefing) -> None:

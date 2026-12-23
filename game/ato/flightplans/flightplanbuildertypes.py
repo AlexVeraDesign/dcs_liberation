@@ -40,6 +40,10 @@ class FlightPlanBuilderTypes:
             if target.is_friendly(flight.squadron.player) and isinstance(
                 target, NavalControlPoint
             ):
+                if not target.runway_is_operational():
+                    raise PlanningError(
+                        f"Cannot plan a recovery tanker for sunk {target}."
+                    )
                 return RecoveryTankerFlightPlan.builder_type()
             if flight.package.pre_mission_aar and isinstance(target, FrontLine):
                 return PackageRefuelingFlightPlan.builder_type()
