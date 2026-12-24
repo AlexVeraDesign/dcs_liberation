@@ -6,7 +6,7 @@ These instructions apply to work in `AlexVeraDesign/dcs_liberation`. The canonic
 
 1. Identify the repository, working branch, remotes, and worktree state.
 2. Read the current `policy/agents:AGENTS.md` from the fork remote and verify its blob against the `alex-liberation` copy. If access or equality cannot be established, do read-only inspection only and report the blocker. Do not follow a stale local policy ref.
-3. Read the applicable guide in [`docs/agent-guides/`](docs/agent-guides/): startup, architecture/Python, Lua/DCS, frontend, verification, or task log. Also read any more specific `AGENTS.md` in affected directories.
+3. Read the applicable guide from the canonical `policy/agents` branch under `docs/agent-guides/`, even when that guide is absent from the working branch. Also read any more specific `AGENTS.md` in affected directories.
 4. Confirm scope, acceptance criteria, baseline, risks, and tests before editing. The owner's explicit instructions take precedence.
 
 ## Project rules
@@ -20,9 +20,9 @@ These instructions apply to work in `AlexVeraDesign/dcs_liberation`. The canonic
 
 ## Guides
 
-- [Startup and policy checks](docs/agent-guides/startup.md)
-- [Architecture and Python](docs/agent-guides/architecture-python.md)
-- [Lua and DCS](docs/agent-guides/lua-dcs.md)
-- [Frontend](docs/agent-guides/frontend.md)
-- [Verification](docs/agent-guides/verification.md)
-- [Task log template](docs/agent-guides/task-log.md)
+- [Startup and policy checks](https://github.com/AlexVeraDesign/dcs_liberation/blob/policy/agents/docs/agent-guides/startup.md)
+- [Architecture and Python](https://github.com/AlexVeraDesign/dcs_liberation/blob/policy/agents/docs/agent-guides/architecture-python.md)
+- [Lua and DCS](https://github.com/AlexVeraDesign/dcs_liberation/blob/policy/agents/docs/agent-guides/lua-dcs.md)
+- [Frontend](https://github.com/AlexVeraDesign/dcs_liberation/blob/policy/agents/docs/agent-guides/frontend.md)
+- [Verification](https://github.com/AlexVeraDesign/dcs_liberation/blob/policy/agents/docs/agent-guides/verification.md)
+- [Task log template](https://github.com/AlexVeraDesign/dcs_liberation/blob/policy/agents/docs/agent-guides/task-log.md)
