@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -23,9 +22,7 @@ POLICY_PATHS = (
     "tests/test_policy_preflight.py",
     ".github/workflows/agent-policy.yml",
 )
-POLICY_SUBJECT = re.compile(
-    r"\b(policy|agent instructions|agents\.md)\b", re.IGNORECASE
-)
+POLICY_REFS = ("refs/heads/policy/agents", "refs/heads/alex-liberation")
 
 
 def git(repo: Path, *args: str) -> str:
@@ -58,6 +55,40 @@ def resolve_ref(repo: Path, ref: str) -> str:
     return git(repo, "rev-parse", "--verify", f"{ref}^{{commit}}")
 
 
+def remote_heads(repo: Path, remote: str) -> dict[str, str]:
+    output = git(repo, "ls-remote", "--refs", remote, *POLICY_REFS)
+    heads = {}
+    for line in output.splitlines():
+        sha, ref = line.split("\t", 1)
+        heads[ref] = sha
+    if set(heads) != set(POLICY_REFS):
+        raise PreflightError("One or both policy branches are missing from the remote.")
+    return heads
+
+
+def check_remote_sync(
+    repo: Path,
+    remote: str,
+    *,
+    resolver: Callable[[Path, str], dict[str, str]] = remote_heads,
+) -> str:
+    """Compare committed blobs on both current remote branch heads."""
+    before = resolver(repo, remote)
+    git(repo, "fetch", "--no-tags", remote, *POLICY_REFS)
+    blobs = []
+    for ref in POLICY_REFS:
+        obj = f"{before[ref]}:AGENTS.md"
+        blob = git(repo, "rev-parse", "--verify", obj)
+        if git(repo, "cat-file", "-t", blob) != "blob":
+            raise PreflightError(f"AGENTS.md is not a blob on {ref}.")
+        blobs.append(blob)
+    if before != resolver(repo, remote):
+        raise PreflightError("Remote policy refs changed during check; rerun.")
+    if blobs[0] != blobs[1]:
+        raise PreflightError(f"AGENTS.md blobs differ: {blobs[0]} != {blobs[1]}")
+    return blobs[0]
+
+
 def policy_paths_for_commit(repo: Path, commit: str) -> list[str]:
     output = git(
         repo,
@@ -66,10 +97,12 @@ def policy_paths_for_commit(repo: Path, commit: str) -> list[str]:
         "-m",
         "--no-commit-id",
         "--name-only",
+        "--no-renames",
+        "-z",
         "-r",
         commit,
     )
-    return [line for line in output.splitlines() if line]
+    return [path for path in output.split("\0") if path]
 
 
 def is_policy_path(path: str) -> bool:
@@ -95,11 +128,18 @@ def preflight(
     commit_list = git(repo, "rev-list", "--reverse", f"{base_before}..{head_before}")
     leaked: list[str] = []
     for commit in commit_list.splitlines():
-        subject = git(repo, "show", "-s", "--format=%s", commit)
+        trailers = git(
+            repo,
+            "show",
+            "-s",
+            "--format=%(trailers:key=Agent-Policy,valueonly)",
+            commit,
+        )
         paths = policy_paths_for_commit(repo, commit)
         matching = [path for path in paths if is_policy_path(path)]
-        if matching or POLICY_SUBJECT.search(subject):
-            reason = ", ".join(matching) if matching else f"commit subject: {subject}"
+        marked = any(value.strip().lower() == "true" for value in trailers.splitlines())
+        if matching or marked:
+            reason = ", ".join(matching) if matching else "Agent-Policy: true trailer"
             leaked.append(f"{commit[:12]} ({reason})")
     base_after = resolver(repo, base_ref)
     head_after = resolver(repo, head_ref)
@@ -122,6 +162,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     sync.add_argument("--canonical", required=True, type=Path)
     sync.add_argument("--copy", required=True, type=Path)
+    remote_sync = commands.add_parser(
+        "check-remote-sync", help="compare current remote policy blobs"
+    )
+    remote_sync.add_argument("--repo", required=True, type=Path)
+    remote_sync.add_argument("--remote", required=True)
     check = commands.add_parser(
         "preflight", help="screen all commits in a contribution range"
     )
@@ -133,6 +178,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "check-sync":
             check_sync(args.canonical, args.copy)
             print("AGENTS.md copies match byte for byte.")
+        elif args.command == "check-remote-sync":
+            blob = check_remote_sync(args.repo, args.remote)
+            print(f"Remote AGENTS.md blobs match: {blob}")
         else:
             commits = preflight(args.repo, args.base_ref, args.head_ref)
             print(

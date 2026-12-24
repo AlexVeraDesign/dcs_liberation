@@ -42,11 +42,11 @@ jobs:
         run: python3 -m unittest discover -s tests -p 'test_policy_preflight.py' -v
         working-directory: .policy-tools
 
-      - name: Check root policy copy on alex-liberation
-        if: github.event_name == 'push' && github.ref_name == 'alex-liberation'
+      - name: Check both remote policy copies
+        if: github.event_name == 'push'
         run: >-
-          python3 .policy-tools/scripts/policy_preflight.py check-sync
-          --canonical .policy-tools/AGENTS.md --copy AGENTS.md
+          python3 .policy-tools/scripts/policy_preflight.py check-remote-sync
+          --repo . --remote origin
 
       - name: Screen upstream contribution history
         if: >-

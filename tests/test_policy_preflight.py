@@ -4,8 +4,16 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from scripts.policy_preflight import PreflightError, check_sync, preflight
+from scripts.policy_preflight import (
+    PreflightError,
+    check_sync,
+    check_remote_sync,
+    git,
+    preflight,
+    remote_heads,
+)
 
 
 def run_git(repo: Path, *args: str) -> str:
@@ -85,17 +93,100 @@ class PolicyPreflightTests(unittest.TestCase):
         leaked = self.commit(
             "docs/agent-guides/hidden.md", "policy\n", "Add agent guide"
         )
-        head = self.commit("docs/agent-guides/hidden.md", "", "Revert agent guide")
+        run_git(self.repo, "revert", "--no-edit", leaked)
+        head = run_git(self.repo, "rev-parse", "HEAD")
         self.assertNotEqual(leaked, head)
+        self.assertEqual(run_git(self.repo, "diff", "--name-only", self.base, head), "")
         with self.assertRaisesRegex(PreflightError, "agent-guides"):
             preflight(self.repo, self.base, head)
 
-    def test_policy_commit_subject_fails(self) -> None:
+    def test_functional_policy_subject_passes(self) -> None:
         head = self.commit(
-            "game/example.py", "value = 2\n", "Policy: adjust review behavior"
+            "game/example.py", "value = 2\n", "Fix parking policy for aircraft"
         )
-        with self.assertRaisesRegex(PreflightError, "commit subject"):
+        self.assertEqual(preflight(self.repo, self.base, head), [head])
+
+    def test_explicit_policy_trailer_fails(self) -> None:
+        head = self.commit(
+            "game/example.py",
+            "value = 2\n",
+            "Adjust review behavior\n\nAgent-Policy: true",
+        )
+        with self.assertRaisesRegex(PreflightError, "Agent-Policy: true trailer"):
             preflight(self.repo, self.base, head)
+
+    def test_policy_rename_and_revert_fail(self) -> None:
+        base = self.commit("AGENTS.md", "policy\n", "Add instructions")
+        run_git(self.repo, "mv", "AGENTS.md", "renamed.md")
+        run_git(self.repo, "commit", "-qm", "Rename instructions")
+        run_git(self.repo, "revert", "--no-edit", "HEAD")
+        head = run_git(self.repo, "rev-parse", "HEAD")
+        with self.assertRaisesRegex(PreflightError, "AGENTS.md"):
+            preflight(self.repo, base, head)
+
+    def setup_remote(self) -> None:
+        head = self.commit("AGENTS.md", "shared\n", "Add instructions")
+        run_git(self.repo, "branch", "policy/agents", head)
+        run_git(self.repo, "branch", "alex-liberation", head)
+
+        # Model only the remote transport; branch and blob objects are real Git data.
+        # The Actions job separately exercises the live remote transport.
+        def transport(repo: Path, *args: str) -> str:
+            if args[0] == "ls-remote":
+                lines = run_git(repo, "show-ref").splitlines()
+                return "\n".join(
+                    line.replace(" ", "\t", 1)
+                    for line in lines
+                    if line.split(" ", 1)[1] in args[3:]
+                )
+            if args[0] == "fetch":
+                return ""
+            return git(repo, *args)
+
+        mock = patch("scripts.policy_preflight.git", side_effect=transport)
+        mock.start()
+        self.addCleanup(mock.stop)
+
+    def test_remote_matching_blobs_pass(self) -> None:
+        self.setup_remote()
+        expected = run_git(self.repo, "rev-parse", "HEAD:AGENTS.md")
+        self.assertEqual(check_remote_sync(self.repo, "policy-test"), expected)
+
+    def test_remote_mismatches_on_either_branch_fail(self) -> None:
+        self.setup_remote()
+        shared = run_git(self.repo, "rev-parse", "HEAD")
+        changed = self.commit("AGENTS.md", "different\n", "Change instructions")
+        for branch in ("policy/agents", "alex-liberation"):
+            with self.subTest(branch=branch):
+                run_git(self.repo, "update-ref", f"refs/heads/{branch}", changed)
+                with self.assertRaisesRegex(PreflightError, "blobs differ"):
+                    check_remote_sync(self.repo, "policy-test")
+                run_git(self.repo, "update-ref", f"refs/heads/{branch}", shared)
+
+    def test_remote_access_failure_fails_closed(self) -> None:
+        with self.assertRaisesRegex(PreflightError, "Git check failed"):
+            check_remote_sync(self.repo, str(self.root / "missing.git"))
+
+    def test_remote_missing_branch_fails_closed(self) -> None:
+        self.setup_remote()
+        run_git(self.repo, "update-ref", "-d", "refs/heads/alex-liberation")
+        with self.assertRaisesRegex(PreflightError, "branches are missing"):
+            check_remote_sync(self.repo, "policy-test")
+
+    def test_remote_refs_moving_fail(self) -> None:
+        self.setup_remote()
+        changed = self.commit("AGENTS.md", "different\n", "Change instructions")
+        calls = 0
+
+        def moving(repo: Path, name: str) -> dict[str, str]:
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                run_git(repo, "update-ref", "refs/heads/policy/agents", changed)
+            return remote_heads(repo, name)
+
+        with self.assertRaisesRegex(PreflightError, "Remote policy refs changed"):
+            check_remote_sync(self.repo, "policy-test", resolver=moving)
 
     def test_refs_changing_during_check_fail(self) -> None:
         head = self.commit("game/example.py", "value = 1\n", "Fix example behavior")

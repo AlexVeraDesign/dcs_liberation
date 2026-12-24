@@ -21,3 +21,5 @@ For `client/` changes, use the branch's supported `npm` scripts for lint, tests,
 For save or mission behavior, use isolated copies and synthetic inputs where possible. Report whether validation was static, simulated, archive-level, or performed in live DCS. A simulation is not live-DCS confirmation.
 
 For documentation-only changes, review links, paths, claims, and the complete diff; code suites are not applicable. For policy tooling, run its complete dedicated test suite, including negative cases and reverted policy changes.
+
+After initial implementation, record each complete review, correction and retest cycle (maximum two). If there are no findings, proceed to closure; after two cycles perform read-only verification and report any remaining problems. Do not reset the count when changing chats, tools or models. Extra cycles require explicit owner approval.
