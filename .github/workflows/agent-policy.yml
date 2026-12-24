@@ -1,0 +1,59 @@
+name: Agent policy checks
+
+on:
+  push:
+    branches:
+      - policy/agents
+      - alex-liberation
+  pull_request:
+    branches:
+      - develop
+  workflow_dispatch:
+    inputs:
+      base_ref:
+        description: Base commit or ref for the contribution preflight
+        required: true
+        type: string
+      head_ref:
+        description: Head commit or ref for the contribution preflight
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  policy-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out event revision
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check out canonical policy tools
+        uses: actions/checkout@v4
+        with:
+          ref: policy/agents
+          path: .policy-tools
+          fetch-depth: 0
+
+      - name: Run policy verifier tests
+        run: python3 -m unittest discover -s .policy-tools/tests -p 'test_policy_preflight.py' -v
+
+      - name: Check root policy copy on alex-liberation
+        if: github.event_name == 'push' && github.ref_name == 'alex-liberation'
+        run: >-
+          python3 .policy-tools/scripts/policy_preflight.py check-sync
+          --canonical .policy-tools/AGENTS.md --copy AGENTS.md
+
+      - name: Screen upstream contribution history
+        if: >-
+          (github.event_name == 'pull_request' && github.base_ref == 'develop') ||
+          github.event_name == 'workflow_dispatch'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || inputs.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || inputs.head_ref }}
+        run: >-
+          python3 .policy-tools/scripts/policy_preflight.py preflight
+          --repo . --base-ref "$BASE_SHA" --head-ref "$HEAD_SHA"
