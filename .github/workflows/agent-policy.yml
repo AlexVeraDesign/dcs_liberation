@@ -39,7 +39,8 @@ jobs:
           fetch-depth: 0
 
       - name: Run policy verifier tests
-        run: python3 -m unittest discover -s .policy-tools/tests -p 'test_policy_preflight.py' -v
+        run: python3 -m unittest discover -s tests -p 'test_policy_preflight.py' -v
+        working-directory: .policy-tools
 
       - name: Check root policy copy on alex-liberation
         if: github.event_name == 'push' && github.ref_name == 'alex-liberation'
